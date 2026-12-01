@@ -51,7 +51,7 @@ jobs:
           gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" \
             --symmetric --cipher-algo AES256 -o "exam-hub-$(date -u +%Y%m%d).tar.gz.gpg" backup.tar.gz
           ls -l *.gpg
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: exam-hub-backup
           path: '*.tar.gz.gpg'
