@@ -8,7 +8,9 @@ import { Alert, Badge, Button, Field, Input, cx } from '@/components/ui';
 import type { DocxParse } from '@/domain/exam/docx';
 import { normNum, normTF } from '@/domain/exam/parse';
 import { IMAGE_BUCKET } from '@/domain/exam/question-io';
+import { autoScoring, countTypes, QTYPES } from '@/domain/exam/scoring';
 import { TYPE_NAME, type ParsedQuestion, type QuestionInput } from '@/domain/exam/types';
+import { fmtNum } from '@/lib/format';
 import { validateTitle } from '@/lib/validation';
 import { supabaseBrowser } from '@/server/supabase/client';
 import { createExam } from './actions';
@@ -69,7 +71,10 @@ export function UploadClient({ ownerId }: { ownerId: string }) {
     const ok = !it.include || (blocking.length === 0 && validAnswer(it.q, it.answer));
     return { blocking, ok };
   });
-  const included = items.filter((i) => i.include).length;
+  const kept = items.filter((i) => i.include).map((i) => ({ type: i.q.type }));
+  const included = kept.length;
+  const counts = countTypes(kept);
+  const scoring = autoScoring(kept);
   const problems = status.filter((s) => !s.ok).length;
   const titleErr = titleTouched ? validateTitle(title, 'tên đề') : undefined;
   const canSave = !!parsed && included > 0 && problems === 0 && !validateTitle(title, 'tên đề') && !busy;
@@ -152,6 +157,11 @@ export function UploadClient({ ownerId }: { ownerId: string }) {
               {problems ? <Badge tone="pen">{problems} câu cần xử lý</Badge> : <Badge tone="ok">Sẵn sàng lưu</Badge>}
               {parsed.stats.omml > 0 && <Badge tone="brand">{parsed.stats.omml} công thức Equation</Badge>}
             </div>
+            {included > 0 && (
+              <p className="num text-sm text-muted sm:col-span-2">
+                Tự chia thang 10: {QTYPES.filter((t) => counts[t]).map((t) => `${TYPE_NAME[t]} ${fmtNum(scoring[t])} điểm/câu`).join(' · ')}. Sửa được sau khi lưu.
+              </p>
+            )}
           </div>
 
           <ol className="grid gap-3">

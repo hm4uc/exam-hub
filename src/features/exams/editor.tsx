@@ -6,7 +6,9 @@ import { Rich } from './rich';
 import { Alert, Badge, Button, Field, FieldError, Input, Textarea, cx } from '@/components/ui';
 import { normTF } from '@/domain/exam/parse';
 import { imagePublicUrl } from '@/domain/exam/question-io';
+import { autoScoring, countTypes, QTYPES, totalPoints } from '@/domain/exam/scoring';
 import { TYPE_NAME, type Scoring } from '@/domain/exam/types';
+import { fmtNum } from '@/lib/format';
 import { hasErrors, validatePointValue, validateShortAnswerList, validateTitle, type FieldErrors } from '@/lib/validation';
 import { deleteExam, deleteQuestion, setExamStatus, updateExamMeta, updateQuestion } from './actions';
 import type { QRow } from './types';
@@ -81,7 +83,7 @@ function QuestionCard({ q, index, scoring, locked }: { q: QRow; index: number; s
         <b>Câu {index + 1}</b>
         <Badge tone="brand">{TYPE_NAME[q.type]}</Badge>
         {q.part && <span className="text-xs text-muted">Phần {q.part}</span>}
-        <span className="num text-xs text-muted">{String(pts).replace('.', ',')} điểm</span>
+        <span className="num text-xs text-muted">{fmtNum(pts)} điểm</span>
         <div className="ml-auto flex gap-1">
           {!editing && <Button variant="ghost" className="min-h-9 px-2.5" onClick={() => { setEditing(true); setMsg(null); }}><Pencil className="h-4 w-4" aria-hidden />Sửa</Button>}
           {!locked && !editing && <Button variant="ghost" className="min-h-9 px-2.5 text-pen hover:bg-pen-soft" onClick={remove} disabled={pending} aria-label={`Xoá câu ${index + 1}`}><Trash2 className="h-4 w-4" aria-hidden /></Button>}
@@ -164,7 +166,7 @@ function QuestionCard({ q, index, scoring, locked }: { q: QRow; index: number; s
           <Field label="Lời giải (không bắt buộc)" htmlFor={`sol-${q.id}`}>
             <Textarea id={`sol-${q.id}`} value={solution} onChange={(e) => setSolution(e.target.value)} rows={3} />
           </Field>
-          <Field label="Điểm của câu" htmlFor={`pts-${q.id}`} hint={`Để trống = theo thang chung (${String(scoring[q.type]).replace('.', ',')} điểm).`} error={errs.points}>
+          <Field label="Điểm của câu" htmlFor={`pts-${q.id}`} hint={`Để trống = theo thang chung (${fmtNum(scoring[q.type])} điểm).`} error={errs.points}>
             <Input
               id={`pts-${q.id}`}
               value={points}
@@ -189,22 +191,38 @@ function QuestionCard({ q, index, scoring, locked }: { q: QRow; index: number; s
   );
 }
 
-export function ExamMeta({ id, title: t0, scoring: s0, status, count }: { id: string; title: string; scoring: Scoring; status: 'draft' | 'published'; count: number }) {
+const toForm = (s: Scoring) => ({ mcq: String(s.mcq).replace('.', ','), tf: String(s.tf).replace('.', ','), short: String(s.short).replace('.', ','), scale10: s.scale10 });
+const num = (x: string) => Number(x.replace(',', '.'));
+const SCORE_LABEL = { ...TYPE_NAME, tf: 'Đúng/Sai (đúng hết các ý)' };
+
+export function ExamMeta({ id, title: t0, scoring: s0, status, questions }: { id: string; title: string; scoring: Scoring; status: 'draft' | 'published'; questions: Pick<QRow, 'type' | 'points'>[] }) {
   const [title, setTitle] = useState(t0);
-  const [s, setS] = useState({ mcq: String(s0.mcq), tf: String(s0.tf), short: String(s0.short), scale10: s0.scale10 });
+  const [s, setS] = useState(() => toForm(s0));
+  // Máy chủ đổi thang (ví dụ xoá câu → chia lại) thì nạp lại các ô, không để giá trị cũ ghi đè khi lưu.
+  const saved = JSON.stringify(toForm(s0));
+  const [seen, setSeen] = useState(saved);
+  if (seen !== saved) {
+    setSeen(saved);
+    setS(toForm(s0));
+  }
   const [errs, setErrs] = useState<FieldErrors>({});
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
   const [pending, start] = useTransition();
-  const num = (x: string) => Number(x.replace(',', '.'));
+  const counts = countTypes(questions);
+  const present = QTYPES.filter((k) => counts[k] > 0);
+  const custom = questions.filter((q) => q.points != null).length;
+  const total = totalPoints(questions, { mcq: num(s.mcq), tf: num(s.tf), short: num(s.short), scale10: s.scale10 });
+
+  const split = () => {
+    setS(toForm(autoScoring(questions, s.scale10)));
+    setErrs((p) => ({ title: p.title }));
+    setMsg(null);
+  };
 
   const save = () => {
-    const nextErrs: FieldErrors = {
-      title: validateTitle(title, 'tên đề'),
-      mcq: validatePointValue(s.mcq, false),
-      tf: validatePointValue(s.tf, false),
-      short: validatePointValue(s.short, false),
-    };
+    const nextErrs: FieldErrors = { title: validateTitle(title, 'tên đề') };
+    for (const k of present) nextErrs[k] = validatePointValue(s[k], false);
     if (hasErrors(nextErrs)) {
       setErrs(nextErrs);
       setMsg(null);
@@ -219,7 +237,7 @@ export function ExamMeta({ id, title: t0, scoring: s0, status, count }: { id: st
 
   return (
     <section className="grid gap-3 rounded-xl border border-line bg-surface p-4 shadow-card">
-      <h2 className="font-semibold">Thông tin đề · <span className="num font-normal text-muted">{count} câu</span></h2>
+      <h2 className="font-semibold">Thông tin đề · <span className="num font-normal text-muted">{questions.length} câu</span></h2>
       {msg && <Alert tone={msg.ok ? 'ok' : 'pen'}>{msg.text}</Alert>}
       <Field label="Tên đề" htmlFor="exam-title" error={errs.title}>
         <Input
@@ -237,10 +255,10 @@ export function ExamMeta({ id, title: t0, scoring: s0, status, count }: { id: st
       </Field>
       <fieldset className="grid gap-2">
         <legend className="mb-1 text-sm font-medium">Điểm mỗi câu theo dạng</legend>
-        {([['mcq', 'Trắc nghiệm'], ['tf', 'Đúng/Sai (4 ý đúng)'], ['short', 'Trả lời ngắn']] as const).map(([k, label]) => (
+        {present.map((k) => (
           <div key={k} className="grid gap-1">
             <label className="flex items-center justify-between gap-3 text-sm">
-              <span className={cx(errs[k] && 'font-medium text-pen')}>{label}</span>
+              <span className={cx(errs[k] && 'font-medium text-pen')}>{SCORE_LABEL[k]} <span className="num text-muted">× {counts[k]} câu</span></span>
               <Input
                 value={s[k]}
                 invalid={!!errs[k]}
@@ -252,13 +270,21 @@ export function ExamMeta({ id, title: t0, scoring: s0, status, count }: { id: st
                 onBlur={() => setErrs((p) => ({ ...p, [k]: validatePointValue(s[k], false) }))}
                 inputMode="decimal"
                 className="max-w-[6rem] text-right"
-                aria-label={`Điểm ${label}`}
+                aria-label={`Điểm mỗi câu ${SCORE_LABEL[k]}`}
               />
             </label>
             <FieldError error={errs[k]} />
           </div>
         ))}
-        <label className="mt-1 flex min-h-10 items-center gap-2.5 text-sm">
+        {Number.isFinite(total) && (
+          <p className="num text-sm text-muted" aria-live="polite">
+            Tổng: <b className="text-ink">{fmtNum(total)} điểm</b>
+            {s.scale10 && total !== 10 && ' → quy về thang 10'}
+            {custom > 0 && ` (${custom} câu có điểm riêng)`}
+          </p>
+        )}
+        <button type="button" onClick={split} className="min-h-10 justify-self-start text-sm font-medium text-brand hover:underline">Chia đều cho đủ 10 điểm</button>
+        <label className="flex min-h-10 items-center gap-2.5 text-sm">
           <input type="checkbox" checked={s.scale10} onChange={(e) => setS({ ...s, scale10: e.target.checked })} className="h-5 w-5 shrink-0 accent-[rgb(var(--brand))]" />
           Quy về thang 10
         </label>
