@@ -45,6 +45,7 @@ Ngoài phạm vi MVP: phân giải PDF/ảnh bằng AI, tự luận, nhiều gi�
 ## 5. Chấm điểm (phiếu 05)
 
 - Mặc định theo Bộ: trắc nghiệm 0,25; Đúng/Sai tối đa 1 theo số ý đúng 1→0,1, 2→0,25, 3→0,5, 4→1 (nhân theo điểm câu); trả lời ngắn 0,5. Sửa được điểm theo Phần và theo từng câu.
+- Đề mới tự chia đủ 10 điểm theo các dạng có trong đề, giữ tỉ lệ 0,25 : 1 : 0,5 (20 câu trắc nghiệm → 0,5/câu); màn sửa đề chỉ hiện dạng có trong đề (`src/domain/exam/scoring.ts`).
 - "Quy về thang 10" bật mặc định: điểm = đạt / tối đa × 10. Hiển thị 2 chữ số thập phân.
 - Trả lời ngắn so theo giá trị số (phẩy/chấm, số âm, không phân số), nhiều đáp án chấp nhận.
 - Chấm trong Postgres (hàm `grade_attempt`). Sửa đáp án/điểm → chấm lại mọi Bài làm đã nộp của Đề.

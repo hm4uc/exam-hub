@@ -98,7 +98,7 @@ export default async function ExamPage({ params }: { params: Promise<{ id: strin
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <QuestionList questions={(qs ?? []) as QRow[]} scoring={scoring} locked={totalAttempts > 0} />
         <aside className="grid gap-4 lg:sticky lg:top-4">
-          <ExamMeta id={id} title={exam.title} scoring={scoring} status={exam.status as 'draft' | 'published'} count={qs?.length ?? 0} />
+          <ExamMeta id={id} title={exam.title} scoring={scoring} status={exam.status as 'draft' | 'published'} questions={(qs ?? []) as QRow[]} />
           {list.length > 0 && (
             <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-card text-sm">
               <h2 className="border-b border-line px-4 py-3 font-semibold">Tất cả link làm bài ({list.length})</h2>

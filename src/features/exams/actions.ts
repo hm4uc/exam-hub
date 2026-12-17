@@ -3,7 +3,8 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { QuestionInputSchema, toQuestionRow } from '@/domain/exam/question-io';
-import type { QuestionInput, Scoring } from '@/domain/exam/types';
+import { autoScoring, isAutoScoring } from '@/domain/exam/scoring';
+import type { QType, QuestionInput, Scoring } from '@/domain/exam/types';
 import { requireTeacher } from '@/server/auth';
 import { supabaseServer } from '@/server/supabase/server';
 import { recordTrace } from '@/server/trace';
@@ -23,7 +24,7 @@ export async function createExam(input: { title: string; sourcePath: string | nu
   const supabase = await supabaseServer();
   const { data: exam, error } = await supabase
     .from('exams')
-    .insert({ title: parsed.data.title, source_path: parsed.data.sourcePath, status: 'published' })
+    .insert({ title: parsed.data.title, source_path: parsed.data.sourcePath, status: 'published', scoring: autoScoring(parsed.data.questions) })
     .select('id')
     .single();
   if (error || !exam) return { ok: false, error: 'Chưa lưu được đề. Hãy thử lại.' };
@@ -98,7 +99,18 @@ export async function deleteQuestion(id: string): Promise<ActionResult> {
     const { count } = await supabase.from('attempts').select('id', { count: 'exact', head: true }).in('assignment_id', asgIds);
     if (count) return { ok: false, error: 'Đề đã có học sinh làm nên không xoá câu được. Bạn vẫn sửa nội dung, đáp án được.' };
   }
-  await supabase.from('questions').delete().eq('id', id);
+  const [{ data: exam }, { data: before }] = await Promise.all([
+    supabase.from('exams').select('scoring').eq('id', q.exam_id).single(),
+    supabase.from('questions').select('id, type, points').eq('exam_id', q.exam_id),
+  ]);
+  const { error } = await supabase.from('questions').delete().eq('id', id);
+  if (error) return { ok: false, error: 'Chưa xoá được câu hỏi.' };
+  // Thang điểm còn là thang chia tự động → chia lại theo số câu mới. Giáo viên đã tự chỉnh thì giữ nguyên.
+  const all = (before ?? []) as { id: string; type: QType; points: number | null }[];
+  const scoring = exam?.scoring as Scoring | undefined;
+  if (scoring && isAutoScoring(scoring, all)) {
+    await supabase.from('exams').update({ scoring: autoScoring(all.filter((x) => x.id !== id), scoring.scale10) }).eq('id', q.exam_id);
+  }
   revalidatePath(`/gv/de/${q.exam_id}`);
   return { ok: true };
 }
