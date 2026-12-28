@@ -114,7 +114,7 @@ export function ExamPreviewClient({
             };
             return (
               <div key={c.label} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
-                <div className="min-w-0 flex-1 basis-56">
+                <div className="rich-row min-w-0 flex-1 basis-56">
                   <b className="mr-1">{c.label})</b>
                   <span className="rich" dangerouslySetInnerHTML={{ __html: c.html }} />
                   {showKey && (

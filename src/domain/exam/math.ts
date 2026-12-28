@@ -1,5 +1,6 @@
 // Công thức trong đề Word → "văn bản xen LaTeX trong \( … \)".
 //  - ommlToLatex(xml): Equation gốc của Word (OMML, <m:oMath>) → LaTeX.
+//  - tidyTex(tex) / joinTypedMath(text): sửa cách viết tắt ("->", "√(…)", "u_n", "x^2") lúc hiển thị, không đổi văn bản đang lưu.
 //  - prettifyPlainMath(text): công thức gõ bằng chữ ("π/6", "√3", "sin²x", "<=") → bọc cụm biểu thức thành \( … \).
 // Chạy được cả trên trình duyệt (Web Worker) lẫn server: không dùng DOMParser.
 
@@ -26,6 +27,11 @@ export function charsToTex(s: string): string {
     const ch = s[i];
     if (SUP[ch]) { let t = ''; while (SUP[s[i]]) t += SUP[s[i++]]; out += `^{${t}}`; continue; }
     if (SUB[ch]) { let t = ''; while (SUB[s[i]]) t += SUB[s[i++]]; out += `_{${t}}`; continue; }
+    // "x^2", "u_10", "x^(n+1)", "C_td" gõ bằng chữ
+    if ((ch === '^' || ch === '_') && i > 0) {
+      const g = scriptArg(s, i + 1);
+      if (g) { out += ch + (HOLE.test(g.inner) ? g.inner : `{${/^\p{L}{2,}$/u.test(g.inner) ? `\\text{${g.inner}}` : charsToTex(g.inner)}}`); i = g.end; continue; }
+    }
     if (ch === '√') {
       const g = sqrtArg(s, i + 1);
       if (g) { out += `\\sqrt{${charsToTex(g.inner)}}`; i = g.end; continue; }
@@ -140,14 +146,24 @@ export function ommlToLatex(xml: string): string {
 
 /* ---------------- Công thức gõ bằng chữ ---------------- */
 
-const ATOM = /[0-9A-Za-zπα-ωΔΩ√²³¹⁰⁴-⁹ⁿ₀-₉ₙ.,']/;
+// Công thức \( … \) có sẵn nằm giữa một biểu thức gõ dở ("u_\(1 = 2\)") được thay tạm bằng một ký tự vùng riêng.
+const HOLE = /[\uE000-\uEFFF]/;
+const ATOM = /[0-9A-Za-zπα-ωΔΩ√²³¹⁰⁴-⁹ⁿ₀-₉ₙ.,'^_]/;
 const isLetter = (ch: string | undefined) => !!ch && /\p{L}/u.test(ch);
 // Chữ của một "từ" (Latin/tiếng Việt), không tính chữ Hy Lạp như π.
 const isWordLetter = (ch: string | undefined) => !!ch && /\p{L}/u.test(ch) && !/[α-ωΑ-Ω]/.test(ch);
-const balanced = (s: string) => { let d = 0; for (const c of s) { if (c === '(') d++; if (c === ')' && --d < 0) return false; } return d === 0; };
+// Ngoặc tròn và vuông tính chung vì nửa khoảng viết "[1; 2)".
+const balanced = (s: string) => { let d = 0; for (const c of s) { if (c === '(' || c === '[') d++; if ((c === ')' || c === ']') && --d < 0) return false; } return d === 0; };
 
 function balancedBack(s: string, close: number) { let d = 0; for (let i = close; i >= 0; i--) { if (s[i] === ')') d++; else if (s[i] === '(' && --d === 0) return i; } return -1; }
-function balancedFwd(s: string, open: number) { let d = 0; for (let i = open; i < s.length; i++) { if (s[i] === '(') d++; else if (s[i] === ')' && --d === 0) return i; } return -1; }
+function balancedFwd(s: string, open: number, a = '(', b = ')') { let d = 0; for (let i = open; i < s.length; i++) { if (s[i] === a) d++; else if (s[i] === b && --d === 0) return i; } return -1; }
+
+/** Số mũ / chỉ số đứng sau "^" hoặc "_": nhóm ngoặc, số (có dấu), một chữ, hoặc tên ngắn như "td". */
+function scriptArg(s: string, i: number) {
+  if (s[i] === '(' || s[i] === '{') { const j = balancedFwd(s, i, s[i], s[i] === '(' ? ')' : '}'); return j > i + 1 ? { inner: s.slice(i + 1, j), end: j + 1 } : null; }
+  const g = s.slice(i).match(/^(?:[+-]?\d+|[+-]?[A-Za-zα-ωπ∞](?![A-Za-z])|\p{L}{2,5}(?!\p{L})|[\uE000-\uEFFF])/u);
+  return g ? { inner: g[0], end: i + g[0].length } : null;
+}
 
 function sqrtArg(s: string, i: number) {
   if (s[i] === '(') { const j = balancedFwd(s, i); return j > 0 ? { inner: s.slice(i + 1, j), end: j + 1 } : null; }
@@ -166,11 +182,13 @@ function leftOperand(s: string, slash: number) {
   let i = slash - 1;
   if (s[i] === ' ') i--;
   if (s[i] === ')') {
-    const o = balancedBack(s, i);
+    const last = balancedBack(s, i);
+    let o = last;
+    while (o > 0 && s[o - 1] === ')') o = balancedBack(s, o - 1); // (x - 2)(x - 4)/…
     if (o < 0) return null;
     const st = s[o - 1] === '√' ? o - 1 : o;
-    if (isLetter(s[st - 1])) return null; // sin(…)/2: bỏ qua
-    return { start: st, tex: s[st] === '√' ? charsToTex(s.slice(st, i + 1)) : charsToTex(s.slice(o + 1, i)) };
+    if (isLetter(s[st - 1]) || /[\^_]/.test(s[st - 1] ?? '')) return null; // sin(…)/2, x^(…)/2: bỏ qua
+    return { start: st, tex: s[st] === '√' || o < last ? runToTex(s.slice(st, i + 1)) : runToTex(s.slice(o + 1, i)) };
   }
   let st = i + 1;
   while (st > 0 && ATOM.test(s[st - 1])) st--;
@@ -182,7 +200,7 @@ function rightOperand(s: string, slash: number) {
   if (s[i] === ' ') i++;
   if (s[i] === '(') {
     const c = balancedFwd(s, i);
-    return c < 0 ? null : { end: c + 1, tex: charsToTex(s.slice(i + 1, c)) };
+    return c < 0 ? null : { end: c + 1, tex: runToTex(s.slice(i + 1, c)) };
   }
   let en = i;
   while (en < s.length && ATOM.test(s[en])) en++;
@@ -191,38 +209,47 @@ function rightOperand(s: string, slash: number) {
   return atomOk(run, undefined, s[en]) ? { end: en, tex: charsToTex(run) } : null;
 }
 
-const TYPO: [RegExp, string][] = [[/<=>/g, '⇔'], [/<=/g, '≤'], [/>=/g, '≥'], [/=>/g, '⇒'], [/!=/g, '≠']];
-const MATH_SYM = /[=+\-−×·:/<>≤≥≠±∓∈∉⊂∪∩→⇒⇔√²³¹⁰⁴-⁹ⁿ₀-₉ₙ()[\]{};,.'|°∞∠⊥∥≈△π α-ωΔΩℝℕℤℚ∅…]/;
+const TYPO: [RegExp, string][] = [[/<=>/g, '⇔'], [/<=/g, '≤'], [/>=/g, '≥'], [/=>/g, '⇒'], [/(?<=\s)!=/g, '≠']];
+const MATH_SYM = /[=+\-−×·:/<>≤≥≠±∓∈∉⊂∪∩→⇒⇔√²³¹⁰⁴-⁹ⁿ₀-₉ₙ()[\]{};,.'|°∞∠⊥∥≈△π α-ωΔΩℝℕℤℚ∅…\uE000-\uEFFF]/;
 const OPS = /[=+\-−×·:/<>≤≥≠±∈∉⊂∪∩→⇒⇔√²³⁰⁴-⁹ⁿπα-ωΔΩ∞]/;
 
 function tokens(text: string) {
   const out: { t: string; math: boolean }[] = [];
   for (let i = 0; i < text.length; ) {
-    const ch = text[i];
+    const ch = text[i], prev = out[out.length - 1];
+    // Ngày tháng "ngày 20/11", "20/11/2026" và nhãn ý "a)" đầu câu không phải công thức
+    const skip = text.slice(i).match(/^\d{1,2}\/\d{1,2}\/\d{4}(?!\d)/) ?? (/(?:ngày|Ngày)\s$/.test(text.slice(0, i)) ? text.slice(i).match(/^\d{1,2}\/\d{1,2}/) : null)
+      ?? (/(?:^|[\n.;:]\s*)$/.test(text.slice(0, i)) ? text.slice(i).match(/^[a-f]\)(?=\s)/) : null);
+    if (skip) { out.push({ t: skip[0], math: false }); i += skip[0].length; continue; }
+    const name = prev?.math && prev.t === '_' ? text.slice(i).match(/^\p{L}{2,5}(?!\p{L})/u) : null; // C_đáy, S_xq
+    if (name) { out.push({ t: name[0], math: true }); i += name[0].length; continue; }
     if (/[A-Za-z]/.test(ch)) {
       let j = i;
       while (j < text.length && /[A-Za-z]/.test(text[j])) j++;
       const w = text.slice(i, j);
-      const isMath = w.length === 1 || FUNCS.includes(w);
+      const script = !!prev?.math && /[\^_]$/.test(prev.t);
+      const isMath = w.length === 1 || FUNCS.includes(w) || (script && w.length <= 4) || (/^[A-Z]{2,4}$/.test(w) && text[j] === '_');
       out.push({ t: w, math: isMath && !isWordLetter(text[j]) && !isWordLetter(text[i - 1]) });
       i = j; continue;
     }
     if (/\d/.test(ch)) { let j = i; while (j < text.length && /\d/.test(text[j])) j++; out.push({ t: text.slice(i, j), math: true }); i = j; continue; }
-    out.push({ t: ch, math: MATH_SYM.test(ch) });
+    if (ch === '^' || ch === '_') { out.push({ t: ch, math: !!prev?.math && /[\p{L}\d)\]}'\uE000-\uEFFF]$/u.test(prev.t) && !!scriptArg(text, i + 1) }); i++; continue; }
+    out.push({ t: ch, math: MATH_SYM.test(ch) || (/[{}]/.test(ch) && !!prev?.math) });
     i++;
   }
   return out;
 }
 
-function runToTex(run: string) {
+function runToTex(run: string): string {
   const spans: { start: number; end: number; tex: string }[] = [];
   for (let k = 0; k < run.length; k++) {
-    if (run[k] !== '/') continue;
+    if (run[k] !== '/' || run[k + 1] === '/' || run[k - 1] === '/') continue;
     const L = leftOperand(run, k), R = rightOperand(run, k);
     if (L && R) spans.push({ start: L.start, end: R.end, tex: `\\frac{${L.tex}}{${R.tex}}` });
   }
+  // Phân số ngoài cùng trước; phân số lồng bên trong đã được dựng khi đệ quy vào tử và mẫu.
   const taken: typeof spans = [];
-  for (const sp of spans) if (!taken.some((t) => sp.start < t.end && t.start < sp.end)) taken.push(sp);
+  for (const sp of [...spans].sort((a, b) => (b.end - b.start) - (a.end - a.start))) if (!taken.some((t) => sp.start < t.end && t.start < sp.end)) taken.push(sp);
   taken.sort((a, b) => a.start - b.start);
   let out = '', pos = 0;
   for (const t of taken) { out += charsToTex(run.slice(pos, t.start)) + t.tex; pos = t.end; }
@@ -233,26 +260,87 @@ function runToTex(run: string) {
     .replace(/\s+/g, ' ').trim();
 }
 
-function prettifyPlain(text: string) {
-  for (const [re, to] of TYPO) text = text.replace(re, to);
-  let out = '', buf = '';
-  const flush = () => {
-    if (!buf) return;
+const FORMULA = /(\\\([\s\S]*?\\\)|⟦img:[^⟧]*⟧)/;
+const STRONG = /[\^_]/;
+/** Trả công thức có sẵn về chỗ cũ; ngay sau "^" "_" thì chỉ phần tử đầu tiên là số mũ / chỉ số. */
+const fillHoles = (tex: string, holes: string[]) => tex.replace(/([\^_]?)([\uE000-\uEFFF])/g, (_, op: string, c: string) => {
+  const inner = holes[c.charCodeAt(0) - 0xe000];
+  if (!op) return inner;
+  const head = inner.match(/^\s*(-?\d+)([\s\S]*)$/);
+  if (head) return `${op}{${head[1]}}${head[2]}`;
+  return /[=<>]|\\(?:le|ge|ne|to|in)(?![a-z])/.test(inner) ? op + inner.trimStart() : `${op}{${inner}}`;
+});
+
+/** onlyTyped: chỉ dựng cụm có "^" "_" (không thể là văn xuôi), dùng lúc hiển thị. */
+function prettifyMixed(src: string, onlyTyped: boolean) {
+  if (HOLE.test(src)) return src;
+  const holes: string[] = [];
+  return src.split(/(⟦img:[^⟧]*⟧)/).map((chunk) => {
+    if (chunk.startsWith('⟦')) return chunk;
+    const text = chunk.split(FORMULA).map((p) => {
+      if (!p.startsWith('\\(') || holes.length >= 0xfff) return p;
+      holes.push(p.slice(2, -2));
+      return String.fromCharCode(0xe000 + holes.length - 1);
+    }).join('');
+    return prettifyPlain(text, onlyTyped, holes);
+  }).join('');
+}
+
+function prettifyPlain(text: string, onlyTyped: boolean, holes: string[]) {
+  const restore = (s: string) => s.replace(/[\uE000-\uEFFF]/g, (c) => `\\(${holes[c.charCodeAt(0) - 0xe000]}\\)`);
+  text = text.replace(/(?<![A-Za-z])([mcdk]m)\^([23])(?!\d)/g, (_, u, n) => u + (n === '2' ? '²' : '³'));
+  if (!onlyTyped) for (const [re, to] of TYPO) text = text.replace(re, to);
+  const wrap = (buf: string, typed: boolean) => {
     const m = buf.match(/^([\s,.;:+=]*)([\s\S]*?)([\s,.;:(+\-=]*)$/)!;
     const core = m[2];
-    const worth = core.replace(/\s/g, '').length >= 2 && !/^[/)]/.test(core) && balanced(core) &&
-      (OPS.test(core) || FUNCS.some((f) => new RegExp('(^|[^A-Za-z])' + f + '(?![A-Za-z]{2})').test(core)));
-    out += worth ? `${m[1]}\\(${runToTex(core)}\\)${m[3]}` : buf;
+    const worth = core.replace(/\s/g, '').length >= 2 && !/^[/)]/.test(core) && balanced(fillHoles(core, holes)) &&
+      (typed || OPS.test(core) || FUNCS.some((f) => new RegExp('(^|[^A-Za-z])' + f + '(?![A-Za-z]{2})').test(core)));
+    return worth ? `${m[1]}\\(${fillHoles(runToTex(core), holes)}\\)${restore(m[3])}` : restore(buf);
+  };
+  let out = '', buf = '';
+  const flush = () => {
+    if (STRONG.test(buf)) out += wrap(buf, true);
+    else out += onlyTyped ? restore(buf) : buf.split(/([\uE000-\uEFFF])/).map((p) => (HOLE.test(p) ? restore(p) : p && wrap(p, false))).join('');
     buf = '';
   };
-  for (const tk of tokens(text)) { if (tk.math) buf += tk.t; else { flush(); out += tk.t; } }
+  for (const tk of tokens(text)) { if (tk.math) buf += tk.t; else { flush(); out += restore(tk.t); } }
   flush();
   return out;
+}
+
+/** Lúc hiển thị: "u_n", "x^2 + 1", "(-2)^\(4\)" còn là chữ thường → công thức. Phần còn lại giữ nguyên. */
+export const joinTypedMath = (s: string) => (STRONG.test(s) ? prettifyMixed(s.replace(SPLIT_RATIO, '\\(\\frac{$1_{$2}}{$3_{$4}}'), true) : s);
+// Bản nhập cũ cắt "u_5/u_2" thành u_\(\frac{5}{u}\)_\(2…\)
+const SPLIT_RATIO = /([A-Za-z])_\\\(\\frac\{(\w+)\}\{([A-Za-z])\}\\\)_\\\((\d+|[a-z](?![A-Za-z]))/g;
+
+const GROUP_CMD = /(\\(?:text|textbf|textit|textrm|mbox|mathrm|mathbf|mathbb|mathcal|operatorname\*?|begin|end|color|textcolor)\s*\{[^{}]*\}(?:\{[lcr|\s]*\})?|\\[A-Za-z]+)/;
+const PHRASE = /(\s*)(?<!\p{L})(\p{L}+(?:[ ,.]+\p{L}+)*)(?!\p{L})(\s*)/gu;
+const isPhrase = (w: string) => /[À-ÃÈ-ÊÌÍÒ-ÕÙÚÝà-ãè-êìíò-õùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ]/.test(w) || (/\s/.test(w) && w.split(/[ ,.]+/).filter((x) => /^[A-Za-z]?[a-z]{2,}$/.test(x)).length >= 2);
+
+/** Dọn cách viết tắt bên trong một công thức LaTeX trước khi đưa cho KaTeX. */
+export function tidyTex(tex: string): string {
+  let s = tex.replace(/<=>/g, '\\Leftrightarrow ').replace(/=>/g, '\\Rightarrow ').replace(/<=/g, '\\le ').replace(/>=/g, '\\ge ').replace(/->/g, '\\to ')
+    .replace(/(?<!\/)\/\/(?!\/)/g, '\\mathrel{/\\!/}').replace(/(?<=[\w)}\]]) \. (?=[\w({[\\])/g, ' \\cdot ');
+  for (let i = s.indexOf('√'); i >= 0; i = s.indexOf('√', i + 1)) {
+    const at = i + 1 + (s.slice(i + 1).match(/^\s*/)![0].length);
+    const j = s[at] === '{' ? balancedFwd(s, at, '{', '}') : -1;
+    const g = j > 0 ? { inner: s.slice(at + 1, j), end: j + 1 } : sqrtArg(s, at);
+    if (g) s = `${s.slice(0, i)}\\sqrt{${g.inner}}${s.slice(g.end)}`;
+  }
+  s = s.replace(/\\hat\s*\{([A-Z]{2,})\}/g, '\\widehat{$1}').replace(/\\vec\s*\{([A-Z]{2,})\}/g, '\\overrightarrow{$1}');
+  s = s.split(GROUP_CMD).map((p, i) => (i % 2 ? p : p
+    .replace(/(?<![A-Za-z])(?:arcsin|arccos|arctan|sin|cos|tan|cot|log|ln|lim)(?![A-Za-z])/g, '\\$& ')
+    .replace(/(\d)\s*([mcdk]m)(?![A-Za-z])/g, '$1\\,\\mathrm{$2}')
+    .replace(PHRASE, (all, a: string, w: string, b: string) => (isPhrase(w) ? `\\text{${a && ' '}${w}${b && ' '}}` : all)))).join('');
+  // Phân số trong hệ phương trình / ma trận: cỡ đầy đủ và giãn dòng để hai dòng không đè nhau
+  if (/\\begin\{/.test(s) && /\\[dt]?frac/.test(s)) s = s.replace(/\\frac(?![A-Za-z])/g, '\\dfrac').replace(/\\\\(?!\s*\[)/g, '\\\\[0.55em]');
+  return s;
 }
 
 /** Bọc công thức gõ bằng chữ thành \( … \). Giữ nguyên LaTeX sẵn có (\( … \), $…$) và token ảnh ⟦img:…⟧. */
 export function prettifyPlainMath(s: string | null): string | null {
   if (!s) return s;
-  s = s.replace(/\$([^$\n]+)\$/g, (_, t) => `\\(${t}\\)`);
-  return s.split(/(\\\([\s\S]*?\\\)|⟦img:[^⟧]*⟧)/).map((part) => (part.startsWith('\\(') || part.startsWith('⟦') ? part : prettifyPlain(part))).join('');
+  // "$200 … $280" là giá tiền: dấu $ đóng không đứng sau khoảng trắng và không đứng trước chữ số
+  s = s.replace(/\$(?!\s)([^$\n]*[^$\s])\$(?!\d)/g, (_, t) => `\\(${t}\\)`);
+  return prettifyMixed(s, false);
 }

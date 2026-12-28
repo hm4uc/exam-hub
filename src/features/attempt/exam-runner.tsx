@@ -512,7 +512,7 @@ export function ExamRunner({ code }: { code: string }) {
                 };
                 return (
                   <div key={c.label} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
-                    <div className="min-w-0 flex-1 basis-56"><b className="mr-1">{c.label})</b><span className="rich" dangerouslySetInnerHTML={{ __html: c.html }} /></div>
+                    <div className="rich-row min-w-0 flex-1 basis-56"><b className="mr-1">{c.label})</b><span className="rich" dangerouslySetInnerHTML={{ __html: c.html }} /></div>
                     <div className="inline-flex overflow-hidden rounded-lg border border-line" role="group" aria-label={`Ý ${c.label}`}>
                       <button type="button" aria-pressed={v === 'Đ'} onClick={() => pick('Đ')} className={cx('min-h-10 px-4 text-sm font-semibold', v === 'Đ' ? 'bg-ok text-surface' : 'bg-surface text-muted hover:bg-sunken')}>Đúng</button>
                       <button type="button" aria-pressed={v === 'S'} onClick={() => pick('S')} className={cx('min-h-10 border-l border-line px-4 text-sm font-semibold', v === 'S' ? 'bg-pen text-surface' : 'bg-surface text-muted hover:bg-sunken')}>Sai</button>

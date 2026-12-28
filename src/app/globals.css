@@ -208,13 +208,15 @@
 
   /* Nội dung câu hỏi đã render (KaTeX + ảnh) */
   .rich { overflow-wrap: anywhere; line-height: 1.65; }
+  /* Công thức rộng hơn màn hình (phân số dài, bảng biến thiên): cuộn ngang trong khung, vì body cắt phần tràn */
+  .rich, .rich-row { overflow-x: auto; overflow-y: hidden; padding-block: 0.1em; }
   .rich .katex { font-size: 1.08em; }
   .rich .katex-display { margin: 0.25em 0; }
   .rich .q-img { display: block; max-width: min(100%, 520px); height: auto; margin: 0.5rem 0; border-radius: 6px; }
   .rich .tex-error { color: rgb(var(--pen)); font-size: 0.85em; }
   .rich .img-missing { color: rgb(var(--muted)); font-size: 0.85em; }
-  .rich mjx-container, .rich .katex-html { max-width: 100%; }
-  .rich .katex-html { overflow-x: auto; overflow-y: hidden; }
+  /* Công thức dài tự xuống dòng: chừa khoảng để phân số hai dòng không chạm nhau */
+  .rich .katex-html > .katex-base { margin-block: 0.15em; }
 
   /* Ô tô của phiếu trả lời trắc nghiệm — điểm nhấn riêng của sản phẩm */
   .bubble {
