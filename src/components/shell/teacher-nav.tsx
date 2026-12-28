@@ -8,6 +8,7 @@ const ITEMS = [
   { href: '/gv/de', label: 'Đề thi' },
   { href: '/gv/lop', label: 'Lớp' },
   { href: '/gv/hoc-sinh', label: 'Học sinh' },
+  { href: '/gv/ket-noi-ai', label: 'Kết nối AI' },
 ];
 
 /** Vạch dưới mục đang chọn; nhấp nháy ngay khi bấm để báo đang chuyển trang. */

@@ -54,6 +54,18 @@ pg_restore --no-owner --clean --if-exists -d "<chuỗi kết nối>" db.dump
 # ảnh/đề gốc: tải lại các file trong storage/<bucket>/… lên đúng bucket cùng đường dẫn
 ```
 
+## Kết nối AI ngoài (MCP)
+
+Giáo viên cho ChatGPT, Claude, Claude Code… soạn đề, phát hành link và đổi cấu hình thay mình. Địa chỉ máy chủ: `https://<tên miền>/api/mcp`; cách kết nối và ngắt kết nối nằm ở trang **Kết nối AI** (`/gv/ket-noi-ai`).
+
+- **Đăng nhập:** OAuth 2.1 server của Supabase Auth. AI mở `/oauth/consent`, giáo viên đăng nhập rồi bấm Cho phép; AI nhận token mang danh tính giáo viên đó, có thêm claim `client_id`.
+- **Quyền:** AI có đúng quyền của tài khoản đã bấm Cho phép (RLS như trên web): giáo viên → dữ liệu của mình; admin → toàn hệ thống. Ngoại lệ duy nhất: AI không sửa, khoá, xoá được chính tài khoản đang kết nối, để chủ tài khoản luôn vào web ngắt được.
+- **Công cụ** (`src/features/mcp/tools/`): `content.ts` (đề, bài giao, lớp), `people.ts` (tài khoản, bảng điểm, bài làm), `admin.ts` (mã mời, nhật ký; chỉ hiện với admin). Thao tác làm mất hoặc đổi điểm đã có (`confirm_regrade`, `confirm_delete_attempts`, `confirm_username`) phải gọi kèm xác nhận. Chưa hỗ trợ gửi ảnh.
+- **Nhật ký:** mỗi lần AI ghi dữ liệu tạo một sự kiện `mcp_write` trong trang quản trị.
+- Thêm công cụ mới: viết nghiệp vụ trong `src/features/<tính năng>/service.ts` (Server Action và MCP cùng gọi), rồi khai báo trong `tools/`.
+
+Bật lần đầu, theo thứ tự: chạy migration → deploy → `SITE_URL=https://<tên miền> node scripts/setup-supabase.mjs --only=auth` (đặt `site_url`, bật OAuth server và cho ứng dụng tự đăng ký). Tắt khẩn cấp: Supabase Dashboard → Authentication → OAuth Server.
+
 ## Phát triển
 
 ```bash
@@ -72,7 +84,7 @@ Chia lớp theo hướng clean architecture: phụ thuộc chỉ đi từ ngoài
 |---|---|---|
 | `src/domain/exam/` | Domain | Logic thuần: phân giải .docx, OMML/công thức chữ → LaTeX, render KaTeX, kiểu dữ liệu, kiểm tra câu hỏi |
 | `src/server/` | Hạ tầng | Client Supabase (trình duyệt / server / service role), phiên đăng nhập `getMe`, `requireTeacher`, `requireStudent` |
-| `src/features/<tính năng>/` | Ứng dụng | Server Action + giao diện riêng của từng nghiệp vụ: `auth`, `exams` (tải, soát, sửa đề), `assignments` (giao bài, bảng điểm), `attempt` (học sinh làm bài), `roster` (lớp, học sinh) |
+| `src/features/<tính năng>/` | Ứng dụng | Server Action + giao diện riêng của từng nghiệp vụ: `auth`, `exams` (tải, soát, sửa đề), `assignments` (giao bài, bảng điểm), `attempt` (học sinh làm bài), `roster` (lớp, học sinh), `mcp` (máy chủ MCP cho AI ngoài). `service.ts` là nghiệp vụ dùng chung cho web và MCP |
 | `src/components/` | Giao diện chung | `ui.tsx` (nút, ô nhập, thẻ…), `shell/` (thanh trên, menu, logo), `theme-switch` (Sáng / Tối / Theo máy) |
 | `src/lib/` | Tiện ích | Định dạng ngày giờ, điểm; thông báo lỗi RPC |
 | `src/app/` | Định tuyến | Chỉ `page` / `layout` / `loading`: đọc dữ liệu rồi ghép component từ `features` |

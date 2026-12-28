@@ -13,32 +13,14 @@ import { supabaseAdmin } from '@/server/supabase/admin';
 import { usernameToEmail } from '@/server/supabase/env';
 import { supabaseServer } from '@/server/supabase/server';
 import { recordTrace } from '@/server/trace';
+import * as service from './service';
 
 export type InviteRes = { ok: true; message?: string } | { ok: false; error: string };
 
-const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
-const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => ALPHABET[b % ALPHABET.length]).join('');
-
-const InviteSchema = z.object({
-  note: z.string().trim().max(120, 'Ghi chú tối đa 120 ký tự.'),
-  max_uses: z.coerce.number().int().min(1, 'Số lượt từ 1 đến 100.').max(100, 'Số lượt từ 1 đến 100.'),
-  days: z.coerce.number().int().min(0).max(365, 'Hạn tối đa 365 ngày.'),
-});
-
 export async function createInvite(_: unknown, form: FormData): Promise<InviteRes> {
   const me = await requireAdmin();
-  const parsed = InviteSchema.safeParse({ note: form.get('note') ?? '', max_uses: form.get('max_uses') ?? 1, days: form.get('days') ?? 0 });
-  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
-  const { note, max_uses, days } = parsed.data;
-  const supabase = await supabaseServer();
-  const { error } = await supabase.from('teacher_invites').insert({
-    code: newCode(),
-    note: note || null,
-    max_uses,
-    expires_at: days ? new Date(Date.now() + days * 86400_000).toISOString() : null,
-    created_by: me.id,
-  });
-  if (error) return { ok: false, error: 'Chưa tạo được mã mời. Hãy thử lại.' };
+  const res = await service.createInvite(await supabaseServer(), me.id, { note: form.get('note') ?? '', max_uses: form.get('max_uses') ?? 1, days: form.get('days') ?? 0 });
+  if (!res.ok) return res;
   revalidatePath('/admin/giao-vien');
   return { ok: true, message: 'Đã tạo mã mời.' };
 }
