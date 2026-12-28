@@ -352,7 +352,7 @@ export function AttemptReview({
                     const textOf = (x: string) => (x === 'Đ' ? 'Đúng' : x === 'S' ? 'Sai' : 'Bỏ trống');
                     return (
                       <li key={c.label} className={cx('flex flex-wrap items-start justify-between gap-3 px-3 py-2.5 text-sm', match ? 'bg-ok-soft/35' : !missing ? 'bg-pen-soft/35' : 'bg-surface')}>
-                        <div className="min-w-0 flex-1 basis-56">
+                        <div className="rich-row min-w-0 flex-1 basis-56">
                           <b className="mr-1.5">{c.label})</b>
                           <span className="rich" dangerouslySetInnerHTML={{ __html: c.html }} />
                         </div>
