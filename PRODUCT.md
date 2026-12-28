@@ -19,5 +19,6 @@
 - Không lộ đáp án ra trình duyệt khi đang làm; chấm ở server.
 - Tiếng Việt, cấu trúc đề theo chuẩn Bộ (trắc nghiệm, Đúng/Sai, trả lời ngắn). Không chấm tự luận; phần tự luận trong đề tải lên được bỏ qua.
 - Đề tải lên chủ yếu là Word (.docx); PDF/ảnh là đề cũ. Nhập đề có AI hỗ trợ khi parser thường không đọc được, luôn để giáo viên soát trước khi lưu, AI không được tự bịa đáp án.
+- AI ngoài kết nối qua MCP có toàn quyền của tài khoản đã cấp quyền và được phát hành đề luôn, không cần giáo viên soát trước; vẫn không được tự bịa đáp án.
 - Tên đăng nhập học sinh mang tiền tố mã giáo viên ("gva.an"); vào từ link bài giao thì chỉ cần gõ "an".
 - Giáo viên mới đăng ký bằng mã mời hoặc do quản trị viên duyệt; AI có hạn mức miễn phí mỗi tháng, về sau bán theo gói.

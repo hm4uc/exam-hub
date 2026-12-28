@@ -74,6 +74,8 @@ export const EVENT_LABEL: Record<string, string> = {
   assignment_created: 'Tạo link bài giao',
   attempt_deleted: 'Xoá bài làm',
   traces_purged: 'Dọn nhật ký cũ',
+  mcp_write: 'AI thao tác qua MCP',
+  mcp_disconnected: 'Ngắt kết nối AI',
 };
 
 export function describeUA(ua: string | null | undefined): string {

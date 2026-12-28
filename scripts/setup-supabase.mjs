@@ -1,10 +1,12 @@
 // Cài đặt project Supabase qua Management API (không cần Supabase CLI hay mật khẩu DB):
 //   1. lấy URL + khoá API → ghi .env.local
-//   2. cấu hình Auth: tắt đăng ký công khai (chỉ server tạo tài khoản), không cần xác nhận email
+//   2. cấu hình Auth: tắt đăng ký công khai (chỉ server tạo tài khoản), không cần xác nhận email;
+//      có SITE_URL (địa chỉ trang thật) thì bật OAuth server cho AI kết nối qua MCP
 //   3. chạy các migration trong supabase/migrations chưa chạy
 // Cần trong .env.deploy: SUPABASE_ACCESS_TOKEN, SUPABASE_PROJECT_REF
 // Chạy: node scripts/setup-supabase.mjs            (cả 3 bước)
 //       node scripts/setup-supabase.mjs --only=migrate   (CI/CD: chỉ chạy migration)
+//       node scripts/setup-supabase.mjs --only=auth      (chỉ cấu hình Auth)
 //       node scripts/setup-supabase.mjs --only=keys      (CI/CD: chỉ lấy khoá cho smoke test)
 // Biến môi trường của tiến trình (GitHub Actions secrets) được ưu tiên hơn .env.deploy.
 import { readdirSync, readFileSync } from 'node:fs';
@@ -62,9 +64,16 @@ await api('PATCH', `/projects/${ref}/config/auth`, {
   disable_signup: true,
   mailer_autoconfirm: true,
   password_min_length: 6,
-  ...(env.SITE_URL ? { site_url: env.SITE_URL } : {}),
+  // Trang đồng ý nằm ở SITE_URL + đường dẫn này nên chỉ bật khi biết địa chỉ thật.
+  ...(env.SITE_URL ? {
+    site_url: env.SITE_URL,
+    oauth_server_enabled: true,
+    oauth_server_allow_dynamic_registration: true,
+    oauth_server_authorization_path: '/oauth/consent',
+  } : {}),
 });
 console.log('✓ Auth: tắt đăng ký công khai, không gửi email xác nhận');
+console.log(env.SITE_URL ? `✓ OAuth server cho AI (MCP): bật, trang đồng ý ${env.SITE_URL}/oauth/consent` : '  · Chưa có SITE_URL nên chưa bật OAuth server cho AI (MCP)');
 }
 if (!step('migrate')) process.exit(0);
 

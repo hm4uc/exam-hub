@@ -9,6 +9,9 @@ const PUBLIC = [
   '/thiet-bi-chua-ho-tro',
   '/api/keepalive',
   '/api/trace',
+  // AI kết nối qua MCP: tự xác thực bằng token OAuth, không dùng cookie
+  '/api/mcp',
+  '/.well-known',
   '/manifest.webmanifest',
   '/robots.txt',
   '/icon.svg',

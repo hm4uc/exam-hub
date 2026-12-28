@@ -6,40 +6,9 @@ import { zodFieldErrors } from '@/lib/validation';
 import { requireTeacher } from '@/server/auth';
 import { supabaseServer } from '@/server/supabase/server';
 import { recordTrace } from '@/server/trace';
+import * as service from './service';
 
 export type AsgState = { error?: string; fieldErrors?: Record<string, string>; ok?: boolean } | undefined;
-
-const OptionalUuid = z.union([z.literal(''), z.string().uuid({ message: 'Lớp không hợp lệ.' })]).transform((v) => v || null);
-const OptionalDate = z.union([z.literal(''), z.string().datetime({ offset: true, message: 'Giờ đóng không hợp lệ.' })]).transform((v) => v || null);
-
-const Schema = z
-  .object({
-    exam_id: z.string().uuid(),
-    class_id: OptionalUuid,
-    restrict_to_class: z.boolean(),
-    title: z.string().trim().min(1, 'Vui lòng nhập tên bài.').max(200, 'Tên bài tối đa 200 ký tự.'),
-    opens_at: z.string().datetime({ offset: true, message: 'Giờ mở không hợp lệ.' }),
-    closes_at: OptionalDate,
-    duration_minutes: z.coerce
-      .number({ message: 'Thời gian phải là số nguyên từ 1 đến 600 phút.' })
-      .int('Thời gian phải là số nguyên từ 1 đến 600 phút.')
-      .min(1, 'Thời gian phải từ 1 đến 600 phút.')
-      .max(600, 'Thời gian phải từ 1 đến 600 phút.'),
-    max_attempts: z.coerce
-      .number({ message: 'Số lượt làm phải là số nguyên từ 1 đến 20.' })
-      .int('Số lượt làm phải là số nguyên từ 1 đến 20.')
-      .min(1, 'Số lượt làm phải từ 1 đến 20.')
-      .max(20, 'Số lượt làm phải từ 1 đến 20.'),
-    shuffle_questions: z.boolean(),
-    shuffle_choices: z.boolean(),
-    access_password: z.string().trim().max(40, 'Mật khẩu tối đa 40 ký tự.'),
-    result_mode: z.enum(['none', 'score', 'score_answers']),
-    result_release: z.enum(['on_submit', 'after_close']),
-  })
-  .refine((v) => !v.closes_at || new Date(v.closes_at) > new Date(v.opens_at), {
-    message: 'Giờ đóng phải sau giờ mở.',
-    path: ['closes_at'],
-  });
 
 const fromForm = (f: FormData) => ({
   exam_id: String(f.get('exam_id') ?? ''),
@@ -59,21 +28,11 @@ const fromForm = (f: FormData) => ({
 
 export async function createAssignment(_: AsgState, form: FormData): Promise<AsgState> {
   const me = await requireTeacher();
-  const parsed = Schema.safeParse(fromForm(form));
+  const parsed = service.AssignmentCreateSchema.safeParse(fromForm(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message, fieldErrors: zodFieldErrors(parsed.error) };
   const v = parsed.data;
-  const supabase = await supabaseServer();
-  const { data, error } = await supabase
-    .from('assignments')
-    .insert({
-      ...v,
-      restrict_to_class: v.class_id ? v.restrict_to_class : false,
-      access_password: v.access_password || null,
-    })
-    .select('id, code')
-    .single();
-  if (error || !data) return { error: 'Chưa tạo được link bài làm. Hãy thử lại.' };
-  await supabase.from('exams').update({ status: 'published' }).eq('id', v.exam_id);
+  const data = await service.createAssignment(await supabaseServer(), v);
+  if (!data) return { error: 'Chưa tạo được link bài làm. Hãy thử lại.' };
   void recordTrace({
     level: 'info',
     category: 'admin',
@@ -132,37 +91,9 @@ export async function createQuickAssignment(examId: string) {
   revalidatePath(`/gv/de/${exam.id}`);
 }
 
-const UpdateSchema = z
-  .object({
-    title: z.string().trim().min(1, 'Vui lòng nhập tên bài.').max(200, 'Tên bài tối đa 200 ký tự.'),
-    class_id: OptionalUuid,
-    restrict_to_class: z.boolean(),
-    opens_at: z.string().datetime({ offset: true, message: 'Giờ mở không hợp lệ.' }),
-    closes_at: OptionalDate,
-    duration_minutes: z.coerce
-      .number({ message: 'Thời gian phải là số nguyên từ 1 đến 600 phút.' })
-      .int('Thời gian phải là số nguyên từ 1 đến 600 phút.')
-      .min(1, 'Thời gian phải từ 1 đến 600 phút.')
-      .max(600, 'Thời gian phải từ 1 đến 600 phút.'),
-    max_attempts: z.coerce
-      .number({ message: 'Số lượt làm phải là số nguyên từ 1 đến 20.' })
-      .int('Số lượt làm phải là số nguyên từ 1 đến 20.')
-      .min(1, 'Số lượt làm phải từ 1 đến 20.')
-      .max(20, 'Số lượt làm phải từ 1 đến 20.'),
-    shuffle_questions: z.boolean(),
-    shuffle_choices: z.boolean(),
-    result_mode: z.enum(['none', 'score', 'score_answers']),
-    result_release: z.enum(['on_submit', 'after_close']),
-    access_password: z.string().trim().max(40, 'Mật khẩu tối đa 40 ký tự.'),
-  })
-  .refine((v) => !v.closes_at || new Date(v.closes_at) > new Date(v.opens_at), {
-    message: 'Giờ đóng phải sau giờ mở.',
-    path: ['closes_at'],
-  });
-
 export async function updateAssignment(id: string, _: AsgState, form: FormData): Promise<AsgState> {
   await requireTeacher();
-  const parsed = UpdateSchema.safeParse({
+  const parsed = service.AssignmentUpdateSchema.safeParse({
     title: String(form.get('title') ?? ''),
     class_id: String(form.get('class_id') ?? ''),
     restrict_to_class: form.get('restrict_to_class') === 'on',
@@ -177,56 +108,28 @@ export async function updateAssignment(id: string, _: AsgState, form: FormData):
     access_password: String(form.get('access_password') ?? ''),
   });
   if (!parsed.success) return { error: parsed.error.issues[0].message, fieldErrors: zodFieldErrors(parsed.error) };
-  const v = parsed.data;
-  const supabase = await supabaseServer();
-  const { data: updated, error } = await supabase
-    .from('assignments')
-    .update({
-      ...v,
-      restrict_to_class: v.class_id ? v.restrict_to_class : false,
-      access_password: v.access_password || null,
-    })
-    .eq('id', id)
-    .select('exam_id')
-    .maybeSingle();
-  if (error) return { error: 'Chưa lưu được.' };
+  const res = await service.updateAssignment(await supabaseServer(), id, parsed.data);
+  if (!res.ok) return { error: 'Chưa lưu được.' };
   revalidatePath('/gv');
   revalidatePath(`/gv/bai-giao/${id}`);
-  if (updated?.exam_id) revalidatePath(`/gv/de/${updated.exam_id}`);
+  if (res.examId) revalidatePath(`/gv/de/${res.examId}`);
   return { ok: true };
 }
 
-export async function closeNow(id: string) {
+async function setOpen(id: string, open: boolean) {
   await requireTeacher();
-  const supabase = await supabaseServer();
-  const { data: a } = await supabase.from('assignments').select('opens_at, exam_id').eq('id', id).single();
-  const now = new Date();
-  const opens = a ? new Date(a.opens_at) : now;
-  await supabase.from('assignments').update({ closes_at: (opens < now ? now : new Date(opens.getTime() + 1000)).toISOString() }).eq('id', id);
+  const examId = await service.setAssignmentOpen(await supabaseServer(), id, open);
   revalidatePath('/gv');
   revalidatePath(`/gv/bai-giao/${id}`);
-  if (a?.exam_id) revalidatePath(`/gv/de/${a.exam_id}`);
+  if (examId) revalidatePath(`/gv/de/${examId}`);
 }
-
-export async function reopenNow(id: string) {
-  await requireTeacher();
-  const supabase = await supabaseServer();
-  const { data: a } = await supabase.from('assignments').select('opens_at, exam_id').eq('id', id).single();
-  const now = new Date();
-  const patch: { closes_at: null; opens_at?: string } = { closes_at: null };
-  if (a && new Date(a.opens_at) > now) patch.opens_at = now.toISOString();
-  await supabase.from('assignments').update(patch).eq('id', id);
-  revalidatePath('/gv');
-  revalidatePath(`/gv/bai-giao/${id}`);
-  if (a?.exam_id) revalidatePath(`/gv/de/${a.exam_id}`);
-}
+export async function closeNow(id: string) { await setOpen(id, false); }
+export async function reopenNow(id: string) { await setOpen(id, true); }
 
 export async function deleteAssignment(id: string) {
   await requireTeacher();
-  const supabase = await supabaseServer();
-  const { data: a } = await supabase.from('assignments').select('exam_id').eq('id', id).maybeSingle();
-  await supabase.from('assignments').delete().eq('id', id);
+  const examId = await service.deleteAssignment(await supabaseServer(), id);
   revalidatePath('/gv');
-  if (a?.exam_id) revalidatePath(`/gv/de/${a.exam_id}`);
+  if (examId) revalidatePath(`/gv/de/${examId}`);
   redirect('/gv');
 }
